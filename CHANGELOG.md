@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/).
 
+## [5.0.3] - 2026-12-02
+
+### Fixed
+
+- Deutsche Übersetzungen vollständig: fehlende Texte ergänzt, Deutsch (Schweiz) und Deutsch (Österreich) vollständig.
+
 ## [5.0.2] - 2026-10-14
 
 Übernahme von main (4.3.7).
