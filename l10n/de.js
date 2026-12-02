@@ -98,6 +98,7 @@ OC.L10N.register(
     "Update the existing key or save empty to delete" : "API-Schlüssel erneuern oder löschen durch leer Abspeichern",
     "Add new key" : "API-Schlüssel hinzufügen.",
     "To generate the API key navigate in Zotero to" : "Um den API-Schlüssel zu erstellen, gehe in Zotero zu ",
-    "Home > Settings > Feeds/API > Create new private key" : "Start > Einstellungen > Feeds/API > Neuen privaten Schlüssel erstellen"
+    "Home > Settings > Feeds/API > Create new private key" : "Start > Einstellungen > Feeds/API > Neuen privaten Schlüssel erstellen",
+    "Close revision history" : "Versionsverlauf schließen"
 },
 "nplurals=2; plural=(n != 1);");

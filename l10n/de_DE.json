@@ -96,6 +96,7 @@
     "Update the existing key or save empty to delete" : "API-Schlüssel erneuern oder löschen durch leer Lassen und Abspeichern",
     "Add new key" : "API-Schlüssel hinzufügen.",
     "To generate the API key navigate in Zotero to" : "Um den API-Schlüssel zu erstellen, gehen Sie in Zotero zu ",
-    "Home > Settings > Feeds/API > Create new private key" : "Start > Einstellungen > Feeds/API > Neuen privaten Schlüssel erstellen"
+    "Home > Settings > Feeds/API > Create new private key" : "Start > Einstellungen > Feeds/API > Neuen privaten Schlüssel erstellen",
+    "Close revision history" : "Versionsverlauf schließen"
 },"pluralForm" :"nplurals=2; plural=(n != 1);"
 }
