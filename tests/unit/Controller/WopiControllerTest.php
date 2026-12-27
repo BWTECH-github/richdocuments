@@ -3,6 +3,7 @@
  * @author Piotr Mrowczynski <piotr@owncloud.com>
  *
  * @copyright Copyright (c) 2023, ownCloud GmbH
+ * Modified by BW-Tech GmbH on 2026-12-27: incomplete transfers.
  * @license AGPL-3.0
  *
  * This code is free software: you can redistribute it and/or modify
@@ -22,6 +23,7 @@ namespace OCA\Richdocuments\Tests\Controller;
 
 use OCA\Richdocuments\Controller\WopiController;
 use OCA\Richdocuments\AppConfig;
+use OCA\Richdocuments\Db\Wopi;
 use OCA\Richdocuments\FileService;
 
 use OCP\IRequest;
@@ -30,6 +32,8 @@ use OCP\IL10N;
 use OCP\ILogger;
 use OCP\IUserManager;
 use OCP\IURLGenerator;
+use OCP\AppFramework\Http;
+use OCP\Files\File;
 use OCP\Files\IRootFolder;
 use OCP\Security\ISecureRandom;
 
@@ -119,7 +123,8 @@ class WopiControllerTest extends \Test\TestCase {
 			$this->fileService,
 			$this->urlGenerator,
 			$this->userManager,
-			$this->secureRandom
+			$this->secureRandom,
+			\OC::$server->getTempManager()
 		);
 	}
 
@@ -127,5 +132,57 @@ class WopiControllerTest extends \Test\TestCase {
 		// NOTE: Wopi controller implements the WOPI protocol like other WOPI hosts
 		//  and code heavily overlaps, it is ok to test only constructor for the moment
 		$this->assertInstanceOf(WopiController::class, $this->wopiController);
+	}
+
+	public static function transfers(): array {
+		// php://input ist hier immer leer, es kommen also stets 0 Bytes an
+		return [
+			'complete' => ['0', true],
+			'length unknown' => [null, true],
+			'length empty' => ['', true],
+			'connection lost' => ['5', false],
+		];
+	}
+
+	/**
+	 * @dataProvider transfers
+	 */
+	public function testPutFileOnlyStoresCompleteDocuments(?string $length, bool $stored): void {
+		$this->useTokenFor('42', $length);
+		$file = $this->createMock(File::class);
+		$this->fileService->method('getFileHandle')->willReturn($file);
+		$file->expects($stored ? $this->once() : $this->never())->method('putContent');
+
+		$response = $this->wopiController->wopiPutFile('42');
+
+		$this->assertSame($stored ? Http::STATUS_OK : Http::STATUS_BAD_REQUEST, $response->getStatus());
+	}
+
+	/**
+	 * @dataProvider transfers
+	 */
+	public function testPutFileRelativeOnlyCreatesCompleteDocuments(?string $length, bool $stored): void {
+		$this->useTokenFor('42', $length);
+		$file = $this->createMock(File::class);
+		$file->method('getPath')->willReturn('/owner/files/document.odt');
+		$this->fileService->method('getFileHandle')->willReturn($file);
+		$newFile = $this->createMock(File::class);
+		$newFile->method('getId')->willReturn(43);
+		$newFile->expects($stored ? $this->once() : $this->never())->method('putContent');
+		$this->fileService->expects($stored ? $this->once() : $this->never())->method('newFile')->willReturn($newFile);
+
+		$response = $this->wopiController->wopiPutFileRelative('42');
+
+		$this->assertSame($stored ? Http::STATUS_OK : Http::STATUS_BAD_REQUEST, $response->getStatus());
+	}
+
+	private function useTokenFor(string $fileId, ?string $length): void {
+		$token = (new Wopi())->generateToken($fileId, 0, Wopi::ATTR_CAN_VIEW | Wopi::ATTR_CAN_UPDATE, 'http://localhost', 'owner', 'editor');
+		$this->request->method('getParam')->willReturn($token['access_token']);
+		$this->request->method('getHeader')->willReturnMap([
+			['Content-Length', $length],
+			['X-WOPI-SuggestedTarget', 'copy.odt'],
+			['X-LOOL-WOPI-Timestamp', null],
+		]);
 	}
 }

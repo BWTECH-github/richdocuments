@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/).
 
+## [5.0.4] - 2026-12-27
+
+### Fixed
+
+- **Bricht die Verbindung beim Speichern ab, bleibt das Dokument, wie es war.**
+  Bisher ersetzte die App den Inhalt durch das, was bis dahin angekommen war –
+  übrig blieb ein abgeschnittenes, unbrauchbares Dokument. Jetzt nimmt sie den
+  Inhalt erst vollständig entgegen und vergleicht ihn mit der angekündigten
+  Länge. Bei „Speichern unter“ entsteht in diesem Fall keine Datei mehr.
+
 ## [5.0.3] - 2026-12-02
 
 ### Fixed

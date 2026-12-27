@@ -4,6 +4,7 @@
  *
  * @copyright Copyright (c) 2023, ownCloud GmbH
  * Modified by BW-Tech GmbH for owncloud.online PHP 8.4 compatibility.
+ * Modified by BW-Tech GmbH on 2026-12-27: only store completely received documents.
  * @license AGPL-3.0
  *
  * This code is free software: you can redistribute it and/or modify
@@ -34,6 +35,7 @@ use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Response;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\ILogger;
+use OCP\ITempManager;
 
 use OCA\Richdocuments\AppConfig;
 use OCA\Richdocuments\Db;
@@ -84,6 +86,11 @@ class WopiController extends Controller {
 	 */
 	private $secureRandom;
 
+	/**
+	 * @var ITempManager
+	 */
+	private $tempManager;
+
 	// Signifies LOOL that document has been changed externally in this storage
 	public const LOOL_STATUS_DOC_CHANGED = 1010;
 
@@ -97,7 +104,8 @@ class WopiController extends Controller {
 		FileService $fileService,
 		IURLGenerator $urlGenerator,
 		IUserManager $userManager,
-		ISecureRandom $secureRandom
+		ISecureRandom $secureRandom,
+		ITempManager $tempManager
 	) {
 		parent::__construct($appName, $request);
 		$this->l10n = $l10n;
@@ -108,6 +116,7 @@ class WopiController extends Controller {
 		$this->urlGenerator = $urlGenerator;
 		$this->userManager = $userManager;
 		$this->secureRandom = $secureRandom;
+		$this->tempManager = $tempManager;
 	}
 
 	/**
@@ -447,7 +456,10 @@ class WopiController extends Controller {
 				'owner' => $res['owner']
 			]
 		);
-		$content = \fopen('php://input', 'r');
+		$content = $this->receiveContent();
+		if ($content === null) {
+			return new JSONResponse([], Http::STATUS_BAD_REQUEST);
+		}
 		$file->putContent($content);
 
 		$this->logger->debug('PutFile: mtime', ['app' => $this->appName]);
@@ -513,15 +525,18 @@ class WopiController extends Controller {
 			return new JSONResponse([], Http::STATUS_BAD_REQUEST);
 		}
 
+		// Read the contents of the file from the POST body before the new file is created.
+		$content = $this->receiveContent();
+		if ($content === null) {
+			return new JSONResponse([], Http::STATUS_BAD_REQUEST);
+		}
+
 		// create a unique new file
 		$newFile = $this->fileService->newFile($path, $res['owner'], $res['editor']);
 		if (!$newFile) {
 			$this->logger->warning('PutFileRelative: could not create new file', ['app' => $this->appName]);
 			return new JSONResponse([], Http::STATUS_NOT_FOUND);
 		}
-
-		// Read the contents of the file from the POST body and store.
-		$content = \fopen('php://input', 'r');
 
 		$newFile->putContent($content);
 		$mtime = $newFile->getMtime();
@@ -980,5 +995,28 @@ class WopiController extends Controller {
 		}
 
 		return $res;
+	}
+
+	/**
+	 * Erst den ganzen Inhalt entgegennehmen, dann das Dokument anfassen: Bricht die Verbindung ab,
+	 * endet php://input ohne Fehler, und vom Dokument bliebe nur der Anfang.
+	 *
+	 * @return resource|null null, wenn nicht alles angekommen ist
+	 */
+	private function receiveContent() {
+		$content = \fopen($this->tempManager->getTemporaryFile(), 'w+b');
+		$size = \stream_copy_to_stream(\fopen('php://input', 'rb'), $content);
+		$expected = $this->request->getHeader('Content-Length');
+		if ($size === false || (\is_numeric($expected) && (int)$expected !== $size)) {
+			$this->logger->warning('Received only {size} of {expected} bytes, the document stays as it is.', [
+				'app' => $this->appName,
+				'size' => (int)$size,
+				'expected' => $expected
+			]);
+			\fclose($content);
+			return null;
+		}
+		\rewind($content);
+		return $content;
 	}
 }
