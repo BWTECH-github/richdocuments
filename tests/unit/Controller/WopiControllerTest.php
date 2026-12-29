@@ -3,7 +3,7 @@
  * @author Piotr Mrowczynski <piotr@owncloud.com>
  *
  * @copyright Copyright (c) 2023, ownCloud GmbH
- * Modified by BW-Tech GmbH on 2026-12-27: incomplete transfers.
+ * Modified by BW-Tech GmbH on 2026-12-29: incomplete transfers, little free space.
  * @license AGPL-3.0
  *
  * This code is free software: you can redistribute it and/or modify
@@ -35,7 +35,36 @@ use OCP\IURLGenerator;
 use OCP\AppFramework\Http;
 use OCP\Files\File;
 use OCP\Files\IRootFolder;
+use OCP\Files\Storage\IStorage;
 use OCP\Security\ISecureRandom;
+
+/**
+ * php://input ist auf der Kommandozeile immer leer, hier liefert es $content.
+ */
+class PhpInput {
+	/** @var resource|null */
+	public $context;
+	public static string $content = '';
+	private int $position = 0;
+
+	public function stream_open(string $path): bool {
+		return $path === 'php://input';
+	}
+
+	public function stream_read(int $count): string {
+		$part = \substr(self::$content, $this->position, $count);
+		$this->position += \strlen($part);
+		return $part;
+	}
+
+	public function stream_eof(): bool {
+		return $this->position >= \strlen(self::$content);
+	}
+
+	public function stream_stat(): array {
+		return [];
+	}
+}
 
 /**
  * Class WopiControllerTest
@@ -135,12 +164,12 @@ class WopiControllerTest extends \Test\TestCase {
 	}
 
 	public static function transfers(): array {
-		// php://input ist hier immer leer, es kommen also stets 0 Bytes an
+		// Es kommen stets 10 Bytes an
 		return [
-			'complete' => ['0', true],
+			'complete' => ['10', true],
 			'length unknown' => [null, true],
 			'length empty' => ['', true],
-			'connection lost' => ['5', false],
+			'connection lost' => ['15', false],
 		];
 	}
 
@@ -149,13 +178,43 @@ class WopiControllerTest extends \Test\TestCase {
 	 */
 	public function testPutFileOnlyStoresCompleteDocuments(?string $length, bool $stored): void {
 		$this->useTokenFor('42', $length);
-		$file = $this->createMock(File::class);
-		$this->fileService->method('getFileHandle')->willReturn($file);
-		$file->expects($stored ? $this->once() : $this->never())->method('putContent');
+		$file = $this->useDocument(4, -2);
+		$written = null;
+		$file->expects($stored ? $this->once() : $this->never())->method('putContent')->willReturnCallback(function ($content) use (&$written) {
+			$written = \stream_get_contents($content);
+		});
 
-		$response = $this->wopiController->wopiPutFile('42');
+		$response = $this->receive('0123456789', fn () => $this->wopiController->wopiPutFile('42'));
 
 		$this->assertSame($stored ? Http::STATUS_OK : Http::STATUS_BAD_REQUEST, $response->getStatus());
+		$this->assertSame($stored ? '0123456789' : null, $written);
+	}
+
+	public static function littleSpace(): array {
+		// Das neue Dokument hat 10 Bytes, das bisherige 4
+		return [
+			'fits next to the old document' => ['11.1.4.0', 10, true],
+			'would be cut off by older versions' => ['11.1.4.0', 9, false],
+			'fits instead of the old document' => ['11.1.5.0', 6, true],
+			'does not fit' => ['11.1.5.0', 5, false],
+			'nothing free' => ['11.1.5.0', 0, false],
+			'free space not known' => ['11.1.5.0', -2, true],
+			'storage without an answer' => ['11.1.5.0', false, true],
+		];
+	}
+
+	/**
+	 * @dataProvider littleSpace
+	 */
+	public function testPutFileKeepsTheDocumentIfTheNewOneDoesNotFit(string $version, $free, bool $stored): void {
+		$this->settings->method('getSystemValue')->with('version')->willReturn($version);
+		$this->useTokenFor('42', '10');
+		$file = $this->useDocument(4, $free);
+		$file->expects($stored ? $this->once() : $this->never())->method('putContent');
+
+		$response = $this->receive('0123456789', fn () => $this->wopiController->wopiPutFile('42'));
+
+		$this->assertSame($stored ? Http::STATUS_OK : Http::STATUS_REQUEST_ENTITY_TOO_LARGE, $response->getStatus());
 	}
 
 	/**
@@ -171,9 +230,31 @@ class WopiControllerTest extends \Test\TestCase {
 		$newFile->expects($stored ? $this->once() : $this->never())->method('putContent');
 		$this->fileService->expects($stored ? $this->once() : $this->never())->method('newFile')->willReturn($newFile);
 
-		$response = $this->wopiController->wopiPutFileRelative('42');
+		$response = $this->receive('0123456789', fn () => $this->wopiController->wopiPutFileRelative('42'));
 
 		$this->assertSame($stored ? Http::STATUS_OK : Http::STATUS_BAD_REQUEST, $response->getStatus());
+	}
+
+	private function useDocument(int $size, $free) {
+		$storage = $this->createMock(IStorage::class);
+		$storage->method('free_space')->with('files/document.odt')->willReturn($free);
+		$file = $this->createMock(File::class);
+		$file->method('getStorage')->willReturn($storage);
+		$file->method('getInternalPath')->willReturn('files/document.odt');
+		$file->method('getSize')->willReturn($size);
+		$this->fileService->method('getFileHandle')->willReturn($file);
+		return $file;
+	}
+
+	private function receive(string $content, callable $call) {
+		PhpInput::$content = $content;
+		\stream_wrapper_unregister('php');
+		\stream_wrapper_register('php', PhpInput::class);
+		try {
+			return $call();
+		} finally {
+			\stream_wrapper_restore('php');
+		}
 	}
 
 	private function useTokenFor(string $fileId, ?string $length): void {

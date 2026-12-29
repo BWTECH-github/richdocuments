@@ -4,7 +4,7 @@
  *
  * @copyright Copyright (c) 2023, ownCloud GmbH
  * Modified by BW-Tech GmbH for owncloud.online PHP 8.4 compatibility.
- * Modified by BW-Tech GmbH on 2026-12-27: only store completely received documents.
+ * Modified by BW-Tech GmbH on 2026-12-29: only store completely received documents that fit into the free space.
  * @license AGPL-3.0
  *
  * This code is free software: you can redistribute it and/or modify
@@ -26,6 +26,7 @@ namespace OCA\Richdocuments\Controller;
 use OCP\Security\ISecureRandom;
 use OCA\Richdocuments\Db\Wopi;
 use OCP\AppFramework\Controller;
+use OCP\Files\File;
 use OCP\Files\NotPermittedException;
 use OCP\Files\Storage\IPersistentLockingStorage;
 use OCP\IRequest;
@@ -459,6 +460,12 @@ class WopiController extends Controller {
 		$content = $this->receiveContent();
 		if ($content === null) {
 			return new JSONResponse([], Http::STATUS_BAD_REQUEST);
+		}
+		if (!$this->hasSpaceFor($file, \fstat($content)['size'])) {
+			$this->logger->warning('PutFile: Not enough free space, the document stays as it is.', ['app' => $this->appName]);
+			\fclose($content);
+			// Damit sagt Collabora, dass der Platz fehlt, und rät zum Herunterladen
+			return new JSONResponse([], Http::STATUS_REQUEST_ENTITY_TOO_LARGE);
 		}
 		$file->putContent($content);
 
@@ -995,6 +1002,19 @@ class WopiController extends Controller {
 		}
 
 		return $res;
+	}
+
+	/**
+	 * Reicht der freie Platz für den neuen Inhalt? Zum Überschreiben leert der Kern die Datei zuerst. Vor 11.1.5
+	 * rechnet er dabei nicht mit dem Platz, den der bisherige Inhalt freigibt, und schneidet den neuen ab.
+	 */
+	private function hasSpaceFor(File $file, int $size): bool {
+		$free = $file->getStorage()->free_space($file->getInternalPath());
+		if (!\is_numeric($free) || $free < 0) {
+			return true;
+		}
+		$keepsTrack = \version_compare($this->settings->getSystemValue('version', '0'), '11.1.5', '>=');
+		return $size <= $free + ($keepsTrack ? \max(0, $file->getSize()) : 0);
 	}
 
 	/**

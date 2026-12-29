@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/).
 
+## [5.0.5] - 2026-12-29
+
+### Fixed
+
+- **Fehlt beim Speichern der Platz, bleibt das Dokument, wie es ist, und der
+  Editor sagt, woran es liegt.** Bisher antwortete die App nur mit einem
+  allgemeinen Fehler, und Collabora riet, die Berechtigungen zu prüfen. Jetzt
+  nennt sie den Grund: Collabora sperrt das Dokument dann für weitere
+  Änderungen und empfiehlt, es herunterzuladen. Mit dem Kern bis 11.1.4 wurde
+  das vorhandene Dokument in diesem Fall außerdem abgeschnitten.
+
 ## [5.0.4] - 2026-12-27
 
 ### Fixed
